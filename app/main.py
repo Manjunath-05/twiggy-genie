@@ -1,17 +1,23 @@
 """One web app that serves the REST API and the MCP endpoint."""
+import json
+import logging
 import secrets
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import Depends, FastAPI, Header
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel, Field
+import anyio
 
-from . import auth, services
+from . import agent, auth, services
 from .db import User
 from .errors import AppError
 from .mcp_server import mcp
 from .seed import seed
+
+log = logging.getLogger("twiggy")
 
 mcp_app = mcp.streamable_http_app(
     streamable_http_path="/mcp", stateless_http=True, json_response=True,
@@ -65,6 +71,63 @@ class AddItem(BaseModel):
 class PlaceOrder(BaseModel):
     confirmation_id: str
     confirm_high_value: bool = False
+
+
+class ChatMessage(BaseModel):
+    message: str = Field(min_length=1, max_length=1000)
+
+
+def sse(event: dict) -> str:
+    return f"data: {json.dumps(event)}\n\n"
+
+
+@app.get("/")
+def home():
+    return FileResponse(Path(__file__).resolve().parent.parent / "static" / "index.html")
+
+
+@app.post("/api/chat")
+def chat(body: ChatMessage, authorization: str | None = Header(None)):
+    user = auth.user_from_header(authorization)
+    token = authorization.partition(" ")[2].strip()
+
+    async def events():
+        try:
+            async for event in agent.run(user, token, body.message, mcp_app):
+                yield sse(event)
+        except Exception as e:   # the stream has started, so report errors inside it
+            log.exception("chat failed")
+            cause = e
+            while isinstance(cause, BaseExceptionGroup):
+                cause = cause.exceptions[0]
+            yield sse({"type": "error", "text": str(cause) if isinstance(cause, AppError) else "Something went wrong."})
+
+    return StreamingResponse(events(), media_type="text/event-stream")
+
+
+@app.post("/api/chat/reset")
+def reset_chat(user: User = Depends(current_user)):
+    agent.reset(user.id)
+    return {"ok": True}
+
+
+@app.get("/api/orders/{order_id}/stream")
+def order_stream(order_id: str, user: User = Depends(current_user)):
+    """Live tracking: pushes an event each time the order status changes."""
+    services.track_order(user, order_id)   # 404 before streaming if it is not yours
+
+    async def events():
+        last = None
+        while True:
+            order = services.track_order(user, order_id)
+            if order.status != last:
+                last = order.status
+                yield sse(order.model_dump())
+            if last in ("DELIVERED", "CANCELLED"):
+                return
+            await anyio.sleep(2)
+
+    return StreamingResponse(events(), media_type="text/event-stream")
 
 
 @app.get("/health")

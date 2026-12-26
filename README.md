@@ -1,6 +1,8 @@
 # Twiggy Genie
 
-Food ordering over MCP: a commerce API and an MCP server (Genie web agent in progress).
+Food ordering over MCP: a commerce API and an MCP server and Genie, a chat agent that uses the same MCP tools.
+
+Live: https://twiggy-genie-6czr.onrender.com.
 
 ## Run
 
@@ -23,3 +25,13 @@ Connect any MCP client to `https://YOUR-APP/mcp` with `Authorization: Bearer <to
 - `place_order` needs a single-use confirmation id that expires in 10 minutes and is void if the cart changes.
 - Restaurant descriptions are untrusted and never returned by any tool.
 - The `is_open` flag is always enforced; opening hours only with `ENFORCE_OPEN_HOURS=true`.
+
+## Genie agent
+
+Set `GEMINI_API_KEY` or `GROQ_API_KEY` (optionally `LLM_MODEL`). The model never receives
+`place_order`; code calls it only after the user's next message is a clear yes (two for
+orders above Rs 2000). Chat memory is in the server process and is cleared on restart.
+
+## Evals
+
+    python evals/run.py https://twiggy-genie-6czr.onrender.com --limit 30

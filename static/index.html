@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Twiggy Genie</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:15px system-ui,sans-serif;background:#f6f6f7;color:#222}
+header{background:#e8590c;color:#fff;padding:12px 16px;display:flex;justify-content:space-between;align-items:center}
+main{max-width:980px;margin:auto;padding:12px}.box{background:#fff;border:1px solid #ddd;border-radius:10px;padding:12px}
+#app{display:grid;grid-template-columns:1fr 300px;gap:12px}@media(max-width:700px){#app{grid-template-columns:1fr}}
+[hidden]{display:none!important}
+input,select,button{font:inherit;padding:8px;border:1px solid #ccc;border-radius:6px}button{cursor:pointer;background:#fff}
+button.primary{background:#e8590c;color:#fff;border-color:#e8590c}
+#auth{max-width:380px;margin:30px auto;display:grid;gap:8px}
+#log{height:62vh;overflow:auto;display:flex;flex-direction:column;gap:8px}
+.msg{padding:8px 12px;border-radius:10px;white-space:pre-wrap;max-width:85%}.me{align-self:flex-end;background:#ffe8d9}
+.bot{align-self:flex-start;background:#eef0f3}.note{font-size:13px;color:#666}
+details{font-size:12px;color:#555}pre{white-space:pre-wrap;word-break:break-all;max-height:160px;overflow:auto;margin:4px 0}
+form#send{display:flex;gap:6px;margin-top:8px}#text{flex:1;min-width:0}
+</style>
+</head>
+<body>
+<header><b>Twiggy Genie</b><button id="logout" hidden>Log out</button></header>
+<main>
+<div id="auth" class="box">
+  <input id="email" type="email" placeholder="Email">
+  <input id="password" type="password" placeholder="Password (8+ characters)">
+  <b>New here? Set your profile</b>
+  <select id="city"><option>Bengaluru</option><option>Mumbai</option><option>Delhi</option><option>Hyderabad</option><option>Chennai</option><option>Pune</option></select>
+  <select id="diet"><option value="veg">Veg</option><option value="nonveg">Non-veg</option><option value="jain">Jain</option><option value="eggetarian">Eggetarian</option></select>
+  <input id="allergens" placeholder="Allergies, e.g. peanut, dairy">
+  <input id="address" placeholder="Delivery address">
+  <input id="budget" type="number" value="500" min="1" placeholder="Default budget (Rs)">
+  <button class="primary" id="signup">Sign up</button><button id="login">Log in</button>
+  <div id="authError" class="note"></div>
+</div>
+<div id="app" hidden>
+  <section class="box">
+    <div id="log"></div>
+    <form id="send"><button type="button" id="mic" title="Speak">🎤</button>
+      <input id="text" placeholder="e.g. something spicy under 300, no peanuts" autocomplete="off">
+      <button class="primary">Send</button></form>
+  </section>
+  <aside class="box"><b>Your cart</b><div id="cart">Empty</div><hr><b>Order tracking</b><div id="track" class="note">No order yet</div></aside>
+</div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let token = null, spoken = false;
+try { token = localStorage.getItem("twiggy"); } catch {}
+
+function add(cls, text) {                       // textContent only: tool data is never run as HTML
+  const el = document.createElement("div");
+  el.className = cls; el.textContent = text;
+  $("log").append(el); $("log").scrollTop = 1e9;
+  return el;
+}
+function trace(title, data) {
+  const d = document.createElement("details"), s = document.createElement("summary"), p = document.createElement("pre");
+  s.textContent = title; p.textContent = JSON.stringify(data, null, 1);
+  d.append(s, p); $("log").append(d); $("log").scrollTop = 1e9;
+}
+function api(path, body) {
+  return fetch(path, {method: body === undefined ? "GET" : "POST",
+    headers: {"Content-Type": "application/json", ...(token && {Authorization: "Bearer " + token})},
+    body: body === undefined ? undefined : JSON.stringify(body)});
+}
+async function readEvents(response, onEvent) {  // parses a text/event-stream body
+  const reader = response.body.getReader(), decoder = new TextDecoder();
+  let buffer = "";
+  for (;;) {
+    const {done, value} = await reader.read();
+    if (done) return;
+    buffer += decoder.decode(value, {stream: true});
+    const parts = buffer.split("\n\n"); buffer = parts.pop();
+    for (const part of parts) if (part.startsWith("data: ")) onEvent(JSON.parse(part.slice(6)));
+  }
+}
+function showCart(cart) {
+  $("cart").textContent = "";
+  const lines = cart.items.map(i => `${i.quantity} x ${i.name}: Rs ${i.line_total}`);
+  if (cart.items.length) lines.unshift(cart.restaurant_name), lines.push(`Total: Rs ${cart.total}`, `About ${cart.eta_minutes} min`, ...cart.warnings);
+  for (const line of lines.length ? lines : ["Empty"]) {
+    const el = document.createElement("div"); el.textContent = line; $("cart").append(el);
+  }
+}
+async function track(id) {
+  const r = await api(`/api/orders/${id}/stream`);
+  if (r.ok) readEvents(r, o => { $("track").textContent = `${o.order_id}: ${o.status}`; add("note", `Order ${o.status.replaceAll("_", " ")}`); });
+}
+async function send(text) {
+  add("msg me", text);
+  const r = await api("/api/chat", {message: text});
+  if (r.status === 401) return logout();
+  if (!r.ok) return add("note", "Could not send that message.");
+  await readEvents(r, e => {
+    if (e.type === "tool_call") trace("→ " + e.name, e.args);
+    if (e.type === "tool_result") {
+      trace((e.ok ? "✓ " : "✗ ") + e.name, e.result);
+      if (e.ok && e.name === "view_cart") showCart(e.result);
+    }
+    if (e.type === "cart") showCart(e.cart);
+    if (e.type === "preview") showCart(e.preview);
+    if (e.type === "order") { showCart({items: []}); track(e.order.order_id); }
+    if (e.type === "note" || e.type === "error") add("note", e.text);
+    if (e.type === "text") {
+      add("msg bot", e.text);
+      if (spoken) speechSynthesis.speak(new SpeechSynthesisUtterance(e.text));
+    }
+  });
+}
+async function start() {
+  $("auth").hidden = true; $("app").hidden = false; $("logout").hidden = false;
+  const r = await api("/api/cart");
+  if (r.status === 401) return logout();
+  showCart(await r.json());
+}
+function logout() { token = null; try { localStorage.removeItem("twiggy"); } catch {} location.reload(); }
+async function enter(path, body) {
+  const r = await api(path, body), data = await r.json();
+  if (!r.ok) return $("authError").textContent = typeof data.error === "string" ? data.error : "Check your email and use a password of 8 or more characters.";
+  token = data.token; try { localStorage.setItem("twiggy", token); } catch {}
+  start();
+}
+$("login").onclick = () => enter("/api/login", {email: $("email").value, password: $("password").value});
+$("signup").onclick = () => enter("/api/signup", {
+  email: $("email").value, password: $("password").value, city: $("city").value, diet: $("diet").value,
+  allergens: $("allergens").value.split(",").map(a => a.trim()).filter(Boolean),
+  address: $("address").value, budget: Number($("budget").value) || 500});
+$("logout").onclick = logout;
+$("send").onsubmit = e => {
+  e.preventDefault();
+  const text = $("text").value.trim();
+  if (text) { spoken = false; $("text").value = ""; send(text); }
+};
+const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+if (!Speech) $("mic").hidden = true;
+$("mic").onclick = () => {                      // voice in; the reply is read aloud
+  const rec = new Speech();
+  rec.lang = "en-IN";
+  rec.onresult = e => { spoken = true; send(e.results[0][0].transcript); };
+  rec.start();
+};
+if (token) start();
+</script>
+</body>
+</html>

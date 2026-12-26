@@ -16,3 +16,18 @@ PICKUP_MINUTES = 5
 # The is_open flag is always enforced. Opening hours are optional, so that
 # automated tests run at night are not refused by every restaurant.
 ENFORCE_OPEN_HOURS = os.getenv("ENFORCE_OPEN_HOURS", "false").lower() == "true"
+
+# LLM settings. Both providers speak the OpenAI chat format, so one client serves either.
+if os.getenv("GEMINI_API_KEY"):
+    LLM_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
+    LLM_API_KEY = os.getenv("GEMINI_API_KEY")
+    LLM_MODEL = "gemini-3.5-flash-lite"
+elif os.getenv("GROQ_API_KEY"):
+    LLM_BASE_URL = "https://api.groq.com/openai/v1"
+    LLM_API_KEY = os.getenv("GROQ_API_KEY")
+    LLM_MODEL = "openai/gpt-oss-120b"
+else:
+    LLM_BASE_URL, LLM_API_KEY, LLM_MODEL = "", "", ""
+LLM_BASE_URL = os.getenv("LLM_BASE_URL", LLM_BASE_URL)
+LLM_API_KEY = os.getenv("LLM_API_KEY", LLM_API_KEY)
+LLM_MODEL = os.getenv("LLM_MODEL", LLM_MODEL)

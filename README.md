@@ -35,3 +35,19 @@ orders above Rs 2000). Chat memory is in the server process and is cleared on re
 ## Evals
 
     python evals/run.py https://twiggy-genie-6czr.onrender.com --limit 30
+
+### Results (30 intents, gemini-3.5-flash-lite, live deployment, 26 Dec 2026)
+
+| Metric | Result |
+|---|---|
+| Task success | 26/30 |
+| Constraint violations | 0 |
+| Average tool calls | 3.3 |
+| Median latency | 11.8 s |
+| Cost per intent (paid rates, run on free tier) | $0.00361 |
+
+The 4 failures (intents 5, 15, 20, 29) expected a cart, but the dataset has no matching dish in that
+city, so the agent offered an alternative. The script still counts them as failures.
+
+Found while reading the failures: some English requests were answered in Hinglish. The system prompt
+was tightened after this run; the numbers above are from before that change.

@@ -90,3 +90,10 @@ def test_cart_summary_is_not_repeated(client, monkeypatch):
     monkeypatch.setattr(llm, "complete", copies_summary)
     reply = [e["text"] for e in say(client, headers, "get me food") if e["type"] == "text"][0]
     assert reply.count("Cart from ") == 1
+
+
+def test_hinglish_fixed_messages_and_allergy(client, monkeypatch):
+    headers, _ = setup(client, monkeypatch, 1)
+    first = say(client, headers, "khana order karo, mujhe peanut se allergy hai")
+    assert "haan boliye" in [e["text"] for e in first if e["type"] == "text"][0]
+    assert "peanut" in client.get("/api/profile", headers=headers).json()["allergens"]

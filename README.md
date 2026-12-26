@@ -14,10 +14,10 @@ Live: https://twiggy-genie-6czr.onrender.com.
 
 ## Get a test token
 
-    curl -X POST https://YOUR-APP/api/eval/token -H "Content-Type: application/json" \
+    curl -X POST https://twiggy-genie-6czr.onrender.com/api/eval/token -H "Content-Type: application/json" \
       -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 
-Connect any MCP client to `https://YOUR-APP/mcp` with `Authorization: Bearer <token>`.
+Connect any MCP client to `https://twiggy-genie-6czr.onrender.com/mcp` with `Authorization: Bearer <token>`.
 
 ## Design decisions
 
@@ -51,3 +51,7 @@ city, so the agent offered an alternative. The script still counts them as failu
 
 Found while reading the failures: some English requests were answered in Hinglish. The system prompt
 was tightened after this run; the numbers above are from before that change.
+
+## Bonus: Hinglish
+
+Try `kuch teekha order karo 300 ke andar`, then `haan`. Code-written messages follow the same language.

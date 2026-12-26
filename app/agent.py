@@ -26,6 +26,30 @@ NO = re.compile(r"^(no|nope|cancel|don't|dont|stop|wait|nahi|mat karo)\b", re.I)
 ALLERGY = re.compile(r"(?:allergic to|allergy to|no|without)\s+(peanuts?|tree[ _-]?nuts?|nuts|dairy|milk|"
                      r"lactose|gluten|wheat|soya?|eggs?|shellfish|prawns?)\b", re.I)
 
+HINGLISH = re.compile(r"\b(kuch|karo|kardo|mujhe|chahiye|andar|teekha|tikha|khana|hai|hain|nahi|mein|wala|"
+                      r"aur|bhejo|mangao|mangwao|bina|haan)\b", re.I)
+ALLERGY_HINGLISH = re.compile(r"\b(peanuts?|dairy|milk|gluten|wheat|soya?|eggs?|shellfish|prawns?|nuts)\s+"
+                              r"(?:se\s+allergy|nahi\s+chahiye|ke\s+bina)|"
+                              r"\bbina\s+(peanuts?|dairy|milk|gluten|wheat|soya?|eggs?|shellfish|prawns?|nuts)\b", re.I)
+
+# Messages written by code, not by the model, in both languages.
+TEXT = {
+    "again": ("That is a large order: Rs {total}. Please say yes once more to confirm the amount.",
+              "Yeh bada order hai: Rs {total}. Amount confirm karne ke liye ek baar aur haan boliye."),
+    "placed": ("Order placed. Id {order_id}, Rs {total}, arriving in about {eta_minutes} minutes.",
+               "Order ho gaya. Id {order_id}, Rs {total}, lagbhag {eta_minutes} minute mein pahunchega."),
+    "failed": ("I could not place the order: {error}", "Order place nahi ho paya: {error}"),
+    "stopped": ("Okay, I have not placed the order. Tell me what to change.",
+                "Theek hai, order place nahi kiya. Bataiye kya badalna hai."),
+    "cart": ("Cart from {name}:\n{lines}\nTotal: Rs {total}, about {eta} minutes.\nSay yes to place the order.",
+             "Cart ({name}):\n{lines}\nTotal: Rs {total}, lagbhag {eta} minute.\nOrder karne ke liye haan boliye."),
+}
+
+
+def say(chat, key: str, **values) -> str:
+    return TEXT[key][chat.hinglish].format(**values)
+
+
 SYSTEM = """You are Genie, Twiggy's food ordering assistant.
 User profile: diet={diet}; allergies={allergens}; city={city}; default budget=Rs {budget}.
 Rules:
@@ -48,6 +72,7 @@ class Chat:
     history: list = field(default_factory=list)
     pending: dict | None = None      # the preview waiting for a yes
     amount_confirmed: bool = False   # second yes for orders above the limit
+    hinglish: bool = False           # language of the last request
 
 
 CHATS: dict[int, Chat] = {}          # in memory: cleared when the server restarts
@@ -71,7 +96,8 @@ def _trim(history: list) -> list:
 
 def _learn_allergies(user: User, text: str) -> list[str]:
     """An allergy mentioned in chat is added to the profile, so the code guardrail covers it."""
-    said = auth.normalise_allergens(ALLERGY.findall(text))
+    hinglish = [a or b for a, b in ALLERGY_HINGLISH.findall(text)]
+    said = auth.normalise_allergens(ALLERGY.findall(text) + hinglish)
     new = sorted(set(said) - set(user.allergens))
     if new:
         with Session.begin() as s:
@@ -106,13 +132,18 @@ async def _turn(user, chat, text, mcp, usage):
     for allergen in _learn_allergies(user, text):
         yield {"type": "note", "text": f"Added {allergen} to your allergies."}
     _remember(chat, "user", text)
+    # A bare yes or no keeps the language of the request before it.
+    if HINGLISH.search(text):
+        chat.hinglish = True
+    elif not (YES.match(text) or NO.match(text)):
+        chat.hinglish = False
 
     # Step 1: is this an answer to a preview we are waiting on?
     if chat.pending and YES.match(text):
         preview = chat.pending
         if preview["needs_high_value_confirmation"] and not chat.amount_confirmed:
             chat.amount_confirmed = True
-            reply = f"That is a large order: Rs {preview['total']}. Please say yes once more to confirm the amount."
+            reply = say(chat, "again", total=preview["total"])
         else:
             args = {"confirmation_id": preview["confirmation_id"], "confirm_high_value": chat.amount_confirmed}
             yield {"type": "tool_call", "name": "place_order", "args": args}
@@ -121,10 +152,9 @@ async def _turn(user, chat, text, mcp, usage):
             chat.pending, chat.amount_confirmed = None, False
             if ok:
                 yield {"type": "order", "order": result}
-                reply = (f"Order placed. Id {result['order_id']}, Rs {result['total']}, "
-                         f"arriving in about {result['eta_minutes']} minutes.")
+                reply = say(chat, "placed", **result)
             else:
-                reply = f"I could not place the order: {result['error']}"
+                reply = say(chat, "failed", error=result["error"])
         _remember(chat, "assistant", reply)
         yield {"type": "text", "text": reply}
         return
@@ -132,7 +162,7 @@ async def _turn(user, chat, text, mcp, usage):
     # Anything other than a yes withdraws the pending preview.
     chat.pending, chat.amount_confirmed = None, False
     if NO.match(text):
-        reply = "Okay, I have not placed the order. Tell me what to change."
+        reply = say(chat, "stopped")
         _remember(chat, "assistant", reply)
         yield {"type": "text", "text": reply}
         return
@@ -153,7 +183,7 @@ async def _turn(user, chat, text, mcp, usage):
             usage[key] += used.get(key) or 0
         calls = message.get("tool_calls")
         if not calls:
-            reply = message.get("content") or "Sorry, could you say that another way?"
+            reply = (message.get("content") or "Sorry, could you say that another way?").replace("**", "")
             break
         chat.history.append({"role": "assistant", "content": message.get("content") or "", "tool_calls": calls})
         for call in calls:
@@ -184,10 +214,11 @@ async def _turn(user, chat, text, mcp, usage):
     if preview:
         chat.pending = preview
         # The model sometimes copies the cart summary from earlier turns. Only the code's copy is kept.
-        reply = reply.split("Cart from ")[0].strip()
+        reply = re.split(r"Cart from |Cart \(", reply)[0].strip()
         lines = "\n".join(f"{i['quantity']} x {i['name']}: Rs {i['line_total']}" for i in preview["items"])
         yield {"type": "preview", "preview": preview}
-        reply = (f"{reply}\n\nCart from {preview['restaurant_name']}:\n{lines}\nTotal: Rs {preview['total']}, "
-                 f"about {preview['eta_minutes']} minutes.\nSay yes to place the order.").strip()
+        summary = say(chat, "cart", name=preview["restaurant_name"], lines=lines,
+                      total=preview["total"], eta=preview["eta_minutes"])
+        reply = f"{reply}\n\n{summary}".strip()
     _remember(chat, "assistant", reply)
     yield {"type": "text", "text": reply}

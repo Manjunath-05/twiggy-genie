@@ -76,3 +76,17 @@ def test_allergy_said_in_chat_is_saved(client, monkeypatch):
     headers, _ = setup(client, monkeypatch, 1)
     say(client, headers, "dinner please, no peanuts")
     assert "peanut" in client.get("/api/profile", headers=headers).json()["allergens"]
+
+
+def test_cart_summary_is_not_repeated(client, monkeypatch):
+    headers, _ = setup(client, monkeypatch, 1)
+    add_dish = llm.complete
+
+    async def copies_summary(messages, tools):
+        if messages[-1]["role"] == "tool":
+            return {"content": "Shall I place it?\n\nCart from Somewhere:\n1 x Dish: Rs 1"}, {}
+        return await add_dish(messages, tools)
+
+    monkeypatch.setattr(llm, "complete", copies_summary)
+    reply = [e["text"] for e in say(client, headers, "get me food") if e["type"] == "text"][0]
+    assert reply.count("Cart from ") == 1

@@ -182,6 +182,8 @@ async def _turn(user, chat, text, mcp, usage):
         preview = result if ok else None
     if preview:
         chat.pending = preview
+        # The model sometimes copies the cart summary from earlier turns. Only the code's copy is kept.
+        reply = reply.split("Cart from ")[0].strip()
         lines = "\n".join(f"{i['quantity']} x {i['name']}: Rs {i['line_total']}" for i in preview["items"])
         yield {"type": "preview", "preview": preview}
         reply = (f"{reply}\n\nCart from {preview['restaurant_name']}:\n{lines}\nTotal: Rs {preview['total']}, "

@@ -55,3 +55,8 @@ was tightened after this run; the numbers above are from before that change.
 ## Bonus: Hinglish
 
 Try `kuch teekha order karo 300 ke andar`, then `haan`. Code-written messages follow the same language.
+
+## Bonus: Voice ordering
+
+Click the microphone, speak the order, and the reply is read aloud. Uses the browser's Web Speech
+API (speech recognition works in Chrome and Edge).

@@ -34,6 +34,10 @@ It is never given `place_order`. Code calls it only when the next user message i
 ## Prompt injection
 Restaurant descriptions are never returned by any tool. No tool can change the delivery address.
 
+## Trade-offs
+- One service instead of three: simpler to deploy and explain, but the parts cannot scale separately.
+- Code, not the model, decides when to order: safer, but only clear yes phrases are accepted.
+
 ## Other choices
 - ETA = prep time + 5 minutes pickup + straight-line distance at 20 km/h.
 - Order status is computed from the time since placement, so it survives restarts.

@@ -60,3 +60,39 @@ Try `kuch teekha order karo 300 ke andar`, then `haan`. Code-written messages fo
 
 Click the microphone, speak the order, and the reply is read aloud. Uses the browser's Web Speech
 API (speech recognition works in Chrome and Edge).
+
+## Setup
+
+    git clone https://github.com/Manjunath-05/twiggy-genie
+    cd twiggy-genie
+    pip install -r requirements.txt
+    # set the variables listed in .env.example
+    uvicorn app.main:app --reload
+
+## Test login
+
+| Email | Password | Profile |
+|---|---|---|
+| demo@twiggy.test | twiggy-demo-123 | veg, peanut allergy, Bengaluru |
+
+## Feature status
+
+| Item | Status |
+|---|---|
+| M1 Auth and profile | Done (profile is set at sign-up) |
+| M2 Commerce API and order simulator | Done |
+| M3 MCP server | Done, checked with MCP Inspector |
+| M4 Genie agent | Done |
+| M5 Guardrails in code | Done |
+| M6 Evals | Done, 30 intents |
+| G1 Streaming with tool-call trace | Partial: tool calls stream; the reply text arrives whole |
+| G2 Preference memory from past orders | Not built |
+| G3 Live order tracking (SSE) | Done |
+| Bonus: Hinglish, voice | Done |
+
+## AI usage log
+
+| Who | What |
+|---|---|
+| Claude (AI assistant) | Suggested the design; wrote the code, tests, eval script and documents; fixed the bugs |
+| Me | Created the accounts, deployed on Render with Neon, ran the evals, tested the MCP server in Inspector, tested chat, Hinglish and voice |
